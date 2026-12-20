@@ -26,19 +26,26 @@ canvas{display:block;width:100%;height:360px}.stage.wrong{animation:shake .2s}
 #hint{font-size:20px;text-align:center;min-height:2em;margin:12px 0;font-weight:600}
 .kb{background:#7a5a3c;padding:12px;border-radius:16px;overflow:auto;border:3px solid var(--ink)}
 .row{display:flex;justify-content:center;gap:6px;margin:6px 0}
-.key{display:grid;place-items:center;width:48px;height:44px;flex:none;border-radius:8px;border:2px solid var(--ink);border-bottom-width:5px;background:#f6ebd5;color:var(--ink);font-size:19px;font-weight:900}
-.key.home{background:#e9b98f}
+.key{display:grid;place-items:center;width:48px;height:44px;flex:none;border-radius:8px;border:2px solid var(--ink);border-bottom-width:5px;background:var(--fc,#f6ebd5);color:var(--ink);font-size:19px;font-weight:900}
 .key.target{background:var(--red);color:#fff;box-shadow:0 0 0 4px #ffd27a;translate:0 -2px}.key.target:after{content:'●';font-size:7px;line-height:1}
 .controls{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin:16px 0}.controls label{display:flex;gap:8px;align-items:center}
 input[type=range]{accent-color:var(--red)}#stages{display:flex;gap:8px;flex-wrap:wrap}
+#overlay{overflow:auto}
+.key{position:relative}
+.key.bump:before{content:'';position:absolute;bottom:5px;width:16px;height:3px;border-radius:2px;background:#3b2f4a}
+.legend{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;margin:10px 0 0;font-size:14px;color:var(--ink)}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:4px;border:2px solid #3b2f4a;vertical-align:-2px;margin-right:4px}
+#oextra{max-width:100%}#oextra svg{max-width:100%;height:auto}
+.charts{display:flex;gap:14px;flex-wrap:wrap;justify-content:center}.charts div{background:#fff8ea;color:#3b2f4a;border-radius:12px;padding:8px 10px;font-size:13px;text-align:center}
 </style></head><body><main>
 <h1>氣球射手</h1>
 <p>氣球從地面一個接一個飄上天，越飄越遠、看起來越小。看亮起的按鍵、用對的手指按下，弓箭手就會射破它，+1 分。沒射到的氣球會飄走。</p>
 <div class="score"><span>總分 <b id="score">0</b></span><span><i id="plabel">本關</i> <b id="prog">0/10</b></span><span>連擊 <b id="streak">0</b></span><span>速度 <b id="spd">×1.0</b></span><span>失誤 <b id="bad">0</b></span></div>
 <div class="stage" id="stage"><canvas id="cv" aria-label="遊戲畫面"></canvas><div id="toasts" aria-live="polite"></div>
-<div id="overlay"><h2 id="otitle"></h2><p id="omsg"></p><div id="obtns"></div></div></div>
+<div id="overlay"><h2 id="otitle"></h2><p id="omsg"></p><div id="oextra"></div><div id="obtns"></div></div></div>
 <p id="hint" role="status"></p>
 <div class="kb" id="kb" aria-label="螢幕鍵盤"></div>
+<div class="legend" id="legend"></div>
 <div class="controls"><label>基本速度 <input type="range" id="speed" min="30" max="200" value="60"><span id="speedv">60</span></label><label><input type="checkbox" id="snd" checked>音效</label></div>
 <div id="stages" role="group" aria-label="選擇關卡或模式"></div>
 </main><script>
@@ -48,14 +55,30 @@ const STAGES=[['第1關 ASDF','ASDF'],['第2關 JKL','JKL'],['第3關 GH','GH'],
 const ACH=[['first','初試身手','擊破第一個氣球'],['combo20','連擊新手','連續擊破 20 個氣球不失誤'],['combo50','連擊高手','連續擊破 50 個氣球不失誤'],['perfect','零失誤','任何一關完美通關'],['clear','學成出師','完成全部 7 個關卡'],['allperfect','滿分射手','7 個關卡都完美通關過'],['e100','無盡新手','無盡模式達到 100 分'],['e500','無盡達人','無盡模式達到 500 分'],['e1000','無盡傳說','無盡模式達到 1000 分']];
 const FINGER={};
 [['左手小指','QAZ'],['左手無名指','WSX'],['左手中指','EDC'],['左手食指','RFVTGB'],['右手食指','YHNUJM'],['右手中指','IK'],['右手無名指','OL'],['右手小指','P']].forEach(([f,ks])=>[...ks].forEach(k=>FINGER[k]=f));
+const FC={'小指':'#f2a6a6','無名指':'#f6cf7a','中指':'#a9d8a0','食指':'#8ec5e8'};
+const fcol=k=>FC[(FINGER[k]||'').slice(2)];
 const NEED=10,COLORS=['#e4572e','#f3a712','#29a3a3','#8e5bd0','#e2527f','#5aa75a'];
 let mode='stage',stage=0,score=0,stageBase=0,hits=0,wrong=0,missed=0,streak=0,maxStreak=0,running=false,ending=false,spawnT=0,prev='';
 let balloons=[],arrows=[],ghosts=[],parts=[],texts=[],fw=[],spark=[],fwOn=false,fwT=0,bgP=0,last=0;
 
 // 存檔（成就、最高分）
-let SAVE={ach:{},done:[],perfect:[],best:0};
+let SAVE={ach:{},done:[],perfect:[],best:0,letters:{},hist:[],tut:0};
 try{const s=JSON.parse(localStorage.getItem('balloon-archer')||'null');if(s)SAVE=Object.assign(SAVE,s)}catch(e){}
 function save(){try{localStorage.setItem('balloon-archer',JSON.stringify(SAVE))}catch(e){}}
+// 學習統計：弱點字母、反應時間、進步紀錄
+let clock=0,round={h:0,w:0,m:0,t:0,err:{}},wordLv='easy',wordsDone=0;
+const WORDS_N=8;
+const WORDS={easy:['ask','sad','dad','gas','has','all','fall','hall','glad','flag','dash','half','salad','flask','shall'],
+ hard:['apple','water','house','green','happy','music','light','phone','river','smile','table','dream','world','tree','bread','chair','money','story','friend','school','garden','yellow','window','orange','family','typing','keyboard']};
+function newRound(){round={h:0,w:0,m:0,t:0,err:{}}}
+const Lt=c=>SAVE.letters[c]||(SAVE.letters[c]={h:0,e:0,t:0});
+function noteHit(c,rt){const l=Lt(c);l.h++;l.t+=rt;round.h++;round.t+=rt}
+function noteErr(c,type){round[type==='wrong'?'w':'m']++;if(!c)return;Lt(c).e++;round.err[c]=(round.err[c]||0)+1}
+function roundStats(){const n=round.h+round.w+round.m;return{acc:n?Math.round(round.h/n*100):100,rt:round.h?+(round.t/round.h).toFixed(2):0}}
+function weakText(err){const a=Object.entries(err).sort((x,y)=>y[1]-x[1]).slice(0,3);return a.length?'最常出錯：'+a.map(([c,n])=>c+'×'+n).join('、'):'這回合沒有出錯的字母'}
+function sl(){return '平均反應 '+roundStats().rt+' 秒｜'+weakText(round.err)}
+function logRound(label){const s=roundStats();SAVE.hist.push({t:Date.now(),m:label,a:s.acc,r:s.rt,s:score});if(SAVE.hist.length>200)SAVE.hist=SAVE.hist.slice(-200);save()}
+const urgent=()=>balloons.filter(b=>!b.shot).sort((a,b)=>a.y-b.y)[0];
 
 // 早晨 → 中午 → 黃昏 → 夜晚
 const hex=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
@@ -73,23 +96,26 @@ const BIRDS=Array.from({length:4},(_,i)=>({x:Math.random()*900,y:30+Math.random(
 const FLIES=Array.from({length:16},()=>({x:Math.random(),y:.5+Math.random()*.35,p:Math.random()*6}));
 
 ROWS.forEach((r,i)=>{const d=document.createElement('div');d.className='row';d.style.marginLeft=i*18+'px';
- [...r].forEach(k=>{const e=document.createElement('div');e.className='key'+(i===1?' home':'');e.dataset.k=k;e.textContent=k;d.appendChild(e)});$('kb').appendChild(d)});
-[...STAGES.map(s=>[s[0],()=>goStage(STAGES.indexOf(s),false)]),['無盡模式',()=>startEndless()],['成就',()=>showAch()]].forEach(([n,fn])=>{
+ [...r].forEach(k=>{const e=document.createElement('div');e.className='key'+(k==='F'||k==='J'?' bump':'');e.style.setProperty('--fc',fcol(k));e.dataset.k=k;e.textContent=k;d.appendChild(e)});$('kb').appendChild(d)});
+$('legend').innerHTML=Object.entries(FC).map(([n,c])=>'<span><i style="background:'+c+'"></i>'+n+'</span>').join('')+'<span>（左右手顏色對稱，F、J 鍵有凸點）</span>';
+[...STAGES.map(s=>[s[0],()=>begin(()=>goStage(STAGES.indexOf(s),false))]),['無盡模式',()=>begin(startEndless)],['單字模式',()=>showWordMenu()],['成就',()=>showAch()],['學習紀錄',()=>showRecords()],['手指教學',()=>showTutorial(showMenu)]].forEach(([n,fn])=>{
  const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=n;b.onclick=fn;$('stages').appendChild(b)});
 function markBtn(i){[...$('stages').children].forEach((b,j)=>b.classList.toggle('on',j===i))}
 
 // 難度：關卡越高越快；無盡模式分數越高越快、越多
-const mult=()=>mode==='endless'?1+Math.min(score*.012,2.2):1+stage*.2;
+const mult=()=>mode==='endless'?1+Math.min(score*.012,2.2):mode==='word'?1:1+stage*.2;
 const maxActive=()=>mode==='endless'?Math.min(1+Math.floor(score/20),5):1;
 const gap=()=>mode==='endless'?Math.max(.45,1.5-score*.004):.35;
 const pool=()=>mode==='endless'?STAGES[6][1]:STAGES[stage][1];
 function hud(){$('score').textContent=score;$('streak').textContent=streak;$('spd').textContent='×'+mult().toFixed(1);$('bad').textContent=wrong+missed;
- if(mode==='endless'){$('plabel').textContent='最高';$('prog').textContent=Math.max(SAVE.best,score)}else{$('plabel').textContent='本關';$('prog').textContent=Math.min(hits,NEED)+'/'+NEED}}
+ if(mode==='endless'){$('plabel').textContent='最高';$('prog').textContent=Math.max(SAVE.best,score)}else if(mode==='word'){$('plabel').textContent='單字';$('prog').textContent=wordsDone+'/'+WORDS_N}else{$('plabel').textContent='本關';$('prog').textContent=Math.min(hits,NEED)+'/'+NEED}}
 function setStage(i){stage=i;hits=0;wrong=0;missed=0;markBtn(i);hud()}
 
 let ac;function beep(f,d,type){if(!$('snd').checked)return;try{ac=ac||new AudioContext();const o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.value=f;g.gain.setValueAtTime(.18,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d)}catch(e){}}
 function mark(k){document.querySelectorAll('.key.target').forEach(e=>e.classList.remove('target'));if(k)document.querySelector('.key[data-k="'+k+'"]').classList.add('target')}
-function refreshTarget(){const t=balloons.filter(b=>!b.shot).sort((a,b)=>a.y-b.y)[0];mark(t?t.ch:null);$('hint').textContent=t?'用'+FINGER[t.ch]+'按 '+t.ch:''}
+function refreshTarget(){
+ if(mode==='word'){const w=balloons[0],c=w&&!w.shot?w.word[w.i].toUpperCase():null;mark(c);$('hint').textContent=c?'用'+FINGER[c]+'按 '+c+'（'+w.word+'）':'';return}
+ const t=urgent();mark(t?t.ch:null);$('hint').textContent=t?'用'+FINGER[t.ch]+'按 '+t.ch:''}
 function shake(){const s=$('stage');s.classList.add('wrong');setTimeout(()=>s.classList.remove('wrong'),200)}
 
 // 成就
@@ -106,56 +132,57 @@ const bow=()=>({x:W/2,y:H-84});
 const pers=y=>Math.max(.5,.55+.45*y/H); // 近大遠小：越高越遠、越小
 
 // 畫面與流程
-function showOverlay(title,msg,btns,cls){
- $('otitle').textContent=title;$('omsg').textContent=msg;const o=$('obtns');o.innerHTML='';
+function showOverlay(title,msg,btns,cls,extra){
+ $('otitle').textContent=title;$('omsg').textContent=msg;$('oextra').innerHTML=extra||'';const o=$('obtns');o.innerHTML='';
  btns.forEach(([t,fn,sec])=>{const b=document.createElement('button');b.type='button';b.textContent=t;if(sec)b.className='secondary';b.onclick=fn;o.appendChild(b)});
  $('overlay').className=cls||'';$('overlay').style.display='grid';o.firstChild.focus()}
 function clearField(){running=false;balloons=[];arrows=[];ghosts=[];fwOn=false;mark(null);$('hint').textContent=''}
 function showMenu(){clearField();markBtn(-1);
- showOverlay('氣球射手','先把左手食指放在 F、右手食指放在 J。\n闖關模式：每關擊破 10 個氣球，零失誤就能完美通關，關卡越高氣球越快。\n無盡模式：一直射到第一次失誤為止，分數越高氣球越多越快。',[['闖關模式',start],['無盡模式',startEndless],['成就',showAch,1]])}
+ showOverlay('氣球射手','手指放好了嗎？選一種模式開始練習。\n闖關：循序漸進｜無盡：挑戰極限｜單字：打出整個單字',[['闖關模式',()=>begin(start)],['無盡模式',()=>begin(startEndless)],['單字模式',showWordMenu],['手指教學',()=>showTutorial(showMenu),1],['學習紀錄',showRecords,1],['成就',showAch,1]])}
 function showAch(){clearField();const n=ACH.filter(a=>SAVE.ach[a[0]]).length;
  showOverlay('成就 '+n+'/'+ACH.length,ACH.map(a=>(SAVE.ach[a[0]]?'★ ':'☆ ')+a[1]+'：'+a[2]).join('\n')+'\n無盡模式最高分：'+SAVE.best,[['返回選單',showMenu]],'ach')}
-function resetRun(){balloons=[];arrows=[];ghosts=[];fwOn=false;ending=false;running=true;spawnT=.2;$('overlay').style.display='none';refreshTarget()}
+function resetRun(){newRound();balloons=[];arrows=[];ghosts=[];fwOn=false;ending=false;running=true;spawnT=.2;$('overlay').style.display='none';refreshTarget()}
 function goStage(i,retry){mode='stage';if(retry)score=stageBase;else stageBase=score;setStage(i);resetRun()}
 function start(){score=0;streak=0;goStage(stage,false)}
 function startEndless(){mode='endless';score=0;streak=0;maxStreak=0;wrong=0;missed=0;markBtn(7);hud();resetRun()}
 function showResult(){
  running=false;mark(null);$('hint').textContent='';
- const perfect=!wrong&&!missed,lastStage=stage===STAGES.length-1,acc=Math.round(NEED/(NEED+wrong+missed)*100);
+ logRound('闖關 '+(stage+1));const perfect=!wrong&&!missed,lastStage=stage===STAGES.length-1,acc=Math.round(NEED/(NEED+wrong+missed)*100);
  if(!SAVE.done.includes(stage))SAVE.done.push(stage);
  if(perfect&&!SAVE.perfect.includes(stage))SAVE.perfect.push(stage);save();
  if(perfect)unlock('perfect');if(SAVE.done.length>=STAGES.length)unlock('clear');if(SAVE.perfect.length>=STAGES.length)unlock('allperfect');
  const again=['從第1關重新開始',()=>{score=0;streak=0;goStage(0,false)}];
  if(perfect){
   fwOn=true;fwT=0;[523,659,784,1047].forEach((f,i)=>setTimeout(()=>beep(f,.25,'triangle'),i*140));
-  showOverlay(lastStage?'全部通關！':'完美通關！',(lastStage?'最後一關也零失誤，你已經學會盲打了！':'沒有任何失誤，太厲害了！')+'\n本關擊破 '+NEED+' 個｜總分 '+score,
+  showOverlay(lastStage?'全部通關！':'完美通關！',(lastStage?'最後一關也零失誤，你已經學會盲打了！':'沒有任何失誤，太厲害了！')+'\n本關擊破 '+NEED+' 個｜總分 '+score+'\n'+sl(),
    lastStage?[again]:[['下一關',()=>goStage(stage+1,false)],['重玩本關',()=>goStage(stage,true),1]],'result');
  }else{
-  showOverlay('本關完成','按錯 '+wrong+' 次、漏掉 '+missed+' 個。\n零失誤才算完美通關，再挑戰一次吧！\n正確率 '+acc+'%｜總分 '+score,
+  showOverlay('本關完成','按錯 '+wrong+' 次、漏掉 '+missed+' 個。\n零失誤才算完美通關，再挑戰一次吧！\n正確率 '+acc+'%｜總分 '+score+'\n'+sl(),
    [['再挑戰本關',()=>goStage(stage,true)],lastStage?[...again,1]:['進入下一關',()=>goStage(stage+1,false),1]],'result');
  }
 }
 function gameOver(reason){if(!running)return;running=false;beep(reason==='wrong'?220:160,.4,'sawtooth');if(reason==='wrong')shake();
- if(score>SAVE.best)SAVE.best=score;save();mark(null);$('hint').textContent='';
- showOverlay('遊戲結束','得分 '+score+'（最高 '+SAVE.best+'）\n最高連擊 '+maxStreak+'｜最後速度 ×'+mult().toFixed(1)+'\n'+(reason==='wrong'?'按錯了按鍵':'漏掉了一個氣球'),[['再玩一次',startEndless],['回到選單',showMenu,1]],'result')}
-function mistake(type){
+ if(score>SAVE.best)SAVE.best=score;logRound('無盡');mark(null);$('hint').textContent='';
+ showOverlay('遊戲結束','得分 '+score+'（最高 '+SAVE.best+'）\n最高連擊 '+maxStreak+'｜最後速度 ×'+mult().toFixed(1)+'\n'+(reason==='wrong'?'按錯了按鍵':'漏掉了一個氣球')+'\n'+sl(),[['再玩一次',startEndless],['回到選單',showMenu,1]],'result')}
+function mistake(type,ch){noteErr(ch,type);
  if(mode==='endless')return gameOver(type);
  type==='wrong'?wrong++:missed++;streak=0;hud();
  if(type==='wrong'){beep(220,.15,'sawtooth');shake()}else beep(160,.25,'triangle')}
 
 function spawn(){
+ if(mode==='word')return spawnWord();
  const act=balloons.map(b=>b.ch);let pl=[...pool()].filter(c=>!act.includes(c));const np=pl.filter(c=>c!==prev);if(np.length)pl=np;
- const ch=pl[Math.floor(Math.random()*pl.length)];prev=ch;
+ const wts=pl.map(c=>1+Math.min((SAVE.letters[c]||{e:0}).e,6)*.6);let rr=Math.random()*wts.reduce((a,b)=>a+b,0),ch=pl[0];for(let i=0;i<pl.length;i++){rr-=wts[i];if(rr<=0){ch=pl[i];break}}prev=ch;
  let x=60+Math.random()*(W-120);
  for(let i=0;i<8&&balloons.some(b=>b.y>H*.4&&Math.abs(b.x-x)<70);i++)x=60+Math.random()*(W-120);
  balloons.push({ch,x,y:H+10,r:30,color:COLORS[Math.floor(Math.random()*COLORS.length)],ph:Math.random()*6,shot:false,dead:false});
  refreshTarget();
 }
 function burst(x,y,color,n){for(let i=0;i<n;i++){const a=Math.random()*6.28,s=80+Math.random()*220;parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-60,life:1,c:i%4?color:'#ffd27a',s:3+Math.random()*4})}}
-function pop(t){beep(880,.12);texts.push({x:t.dx||t.x,y:t.y,life:1});burst(t.dx||t.x,t.y,t.color,28);t.dead=true;
+function pop(t){if(mode==='word'){wordsDone++;if(wordsDone>=WORDS_N)ending=true;hud()}beep(880,.12);texts.push({x:t.dx||t.x,y:t.y,life:1});burst(t.dx||t.x,t.y,t.color,28);t.dead=true;
  balloons=balloons.filter(o=>o!==t);spawnT=Math.max(spawnT,.25);refreshTarget();
- if(ending&&!balloons.length)setTimeout(()=>{if(running&&mode==='stage')showResult()},250)}
-function hit(b){b.shot=true;score++;streak++;maxStreak=Math.max(maxStreak,streak);
+ if(ending&&!balloons.length)setTimeout(()=>{if(running)mode==='stage'?showResult():mode==='word'&&showWordResult()},250)}
+function hit(b){noteHit(b.ch,clock-(b.t0||clock));b.shot=true;score++;streak++;maxStreak=Math.max(maxStreak,streak);
  if(mode==='stage'){hits++;if(hits>=NEED)ending=true}
  const bw=bow(),a=Math.atan2(Math.min(b.y,bw.y-20)-bw.y,(b.dx||b.x)-bw.x);
  arrows.push({x:bw.x+Math.cos(a)*32,y:bw.y+Math.sin(a)*32,a,t:b});beep(500,.1,'triangle');checkHit();hud();refreshTarget()}
@@ -172,10 +199,11 @@ function drawBalloon(c,t){
  ctx.save();ctx.translate(c.dx,c.y);ctx.rotate(sw*.06);ctx.scale(s,s);ctx.globalAlpha=.6+.4*clamp((s-.5)/.5);
  ctx.strokeStyle='#3b2f4a';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(0,r+6);ctx.bezierCurveTo(-10,r+22,10,r+34,0,r+52);ctx.stroke();
  const g=ctx.createRadialGradient(-r*.35,-r*.4,r*.1,0,0,r*1.1);g.addColorStop(0,'#fff8');g.addColorStop(.25,c.color);g.addColorStop(1,'#0006');
- ctx.fillStyle=c.color;ctx.beginPath();ctx.ellipse(0,0,r*.9,r,0,0,6.28);ctx.fill();
+ const rx=c.rx||r*.9;ctx.fillStyle=c.color;ctx.beginPath();ctx.ellipse(0,0,rx,r,0,0,6.28);ctx.fill();
  ctx.fillStyle=g;ctx.fill();ctx.lineWidth=3;ctx.stroke();
  ctx.fillStyle=c.color;ctx.beginPath();ctx.moveTo(0,r);ctx.lineTo(-6,r+9);ctx.lineTo(6,r+9);ctx.closePath();ctx.fill();ctx.lineWidth=2;ctx.stroke();
- ctx.fillStyle='#fff8ea';ctx.font='900 34px "Noto Serif TC",Georgia,serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(c.ch,0,2);
+ if(c.word){ctx.font='900 30px "Noto Serif TC",Georgia,serif';ctx.textAlign='left';ctx.textBaseline='middle';let x0=-ctx.measureText(c.word).width/2;[...c.word].forEach((ch,k)=>{ctx.fillStyle=k<c.i?'#3b2f4a':'#fff8ea';ctx.fillText(ch,x0,2);x0+=ctx.measureText(ch).width})}
+ else{ctx.fillStyle='#fff8ea';ctx.font='900 34px "Noto Serif TC",Georgia,serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(c.ch,0,2)}
  ctx.restore();
 }
 function drawArrow(len){ctx.lineCap='round';ctx.strokeStyle='#5b3a1e';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-len,0);ctx.lineTo(0,0);ctx.stroke();
@@ -228,7 +256,7 @@ function draw(t){
  spark.forEach(s=>{ctx.globalAlpha=Math.max(s.life,0);ctx.fillStyle=s.c;ctx.beginPath();ctx.arc(s.x,s.y,2.5,0,6.28);ctx.fill()});ctx.globalAlpha=1;
 }
 function update(dt){
- bgP+=((mode==='endless'?Math.min(score/500,1):stage/6)-bgP)*Math.min(1,dt*1.2);
+ clock+=dt;bgP+=((mode==='endless'?Math.min(score/500,1):stage/6)-bgP)*Math.min(1,dt*1.2);
  parts.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=500*dt;p.life-=dt*1.4});parts=parts.filter(p=>p.life>0);
  texts.forEach(p=>{p.y-=40*dt;p.life-=dt*1.2});texts=texts.filter(p=>p.life>0);
  if(fwOn){fwT-=dt;if(fwT<=0){fw.push({x:W*(.12+Math.random()*.76),y:H-50,ty:H*(.12+Math.random()*.38),c:'hsl('+(Math.random()*360|0)+' 90% 65%)'});fwT=.3+Math.random()*.35}}
@@ -238,22 +266,61 @@ function update(dt){
  ghosts.forEach(g=>g.y-=sp*dt);ghosts=ghosts.filter(g=>g.y>-90);
  if(!running)return;
  if(!ending){spawnT-=dt;if(balloons.length<maxActive()&&spawnT<=0){spawn();spawnT=gap()}}
- const gone=[];balloons.forEach(b=>{b.y-=sp*dt;if(!b.shot&&b.y<-30)gone.push(b)});
+ const gone=[];balloons.forEach(b=>{b.y-=sp*dt;if(!b.t0&&b.y<H-40)b.t0=clock;if(!b.shot&&b.y<-30)gone.push(b)});
  gone.forEach(b=>{if(!running)return;balloons=balloons.filter(o=>o!==b);
-  if(mode==='endless')return gameOver('missed');
-  ghosts.push({...b});b.dead=true;mistake('missed');spawnT=Math.max(spawnT,.3);refreshTarget()});
+  if(mode==='endless'){noteErr(b.ch,'missed');return gameOver('missed')}
+  ghosts.push({...b});b.dead=true;mistake('missed',String(b.word?b.word[b.i]:b.ch).toUpperCase());spawnT=Math.max(spawnT,.3);refreshTarget();
+  if(mode==='word'){wordsDone++;hud();if(wordsDone>=WORDS_N){ending=true;setTimeout(()=>{if(running)showWordResult()},400)}}});
  arrows=arrows.filter(a=>!a.t.dead);
  arrows.forEach(a=>{const t=a.t,dx=(t.dx||t.x)-a.x,dy=t.y-a.y,d=Math.hypot(dx,dy),step=1500*dt;a.a=Math.atan2(dy,dx);
-  if(d<=step+t.r*pers(t.y)*.7){a.hit=true;pop(t)}else{a.x+=dx/d*step;a.y+=dy/d*step}});
+  if(d<=step+t.r*pers(t.y)*.7){a.hit=true;if(t.word&&!a.last){burst(t.dx||t.x,t.y,'#ffd27a',8);beep(660,.06)}else pop(t)}else{a.x+=dx/d*step;a.y+=dy/d*step}});
  arrows=arrows.filter(a=>!a.hit);
 }
 function loop(t){const dt=Math.min((t-last)/1000,.05);last=t;update(dt);draw(t);requestAnimationFrame(loop)}
 
+function begin(fn){if(SAVE.tut)return fn();SAVE.tut=1;save();showTutorial(fn)}
+function fingerSVG(){const keys='ASDFGHJKL;',nm=['左小指','左無名指','左中指','左食指','左食指','右食指','右食指','右中指','右無名指','右小指'],col=['小指','無名指','中指','食指','食指','食指','食指','中指','無名指','小指'];
+ let v='<svg viewBox="0 0 680 140" role="img" aria-label="中間列手指擺位圖">';
+ [...keys].forEach((k,i)=>{const x=20+i*64;
+  v+='<rect x="'+x+'" y="14" width="56" height="56" rx="9" fill="'+FC[col[i]]+'" stroke="#1a1a1a" stroke-width="3"/><text x="'+(x+28)+'" y="50" text-anchor="middle" font-size="26" font-weight="900" fill="#3b2f4a">'+k+'</text>';
+  if(k==='F'||k==='J')v+='<rect x="'+(x+20)+'" y="60" width="16" height="4" rx="2" fill="#3b2f4a"/>';
+  v+='<text x="'+(x+28)+'" y="92" text-anchor="middle" font-size="13" fill="#fff8ea">'+nm[i]+'</text>'});
+ return v+'<text x="'+(20+3*64+28)+'" y="124" text-anchor="middle" font-size="15" fill="#ffd27a">▲ F 的凸點</text><text x="'+(20+6*64+28)+'" y="124" text-anchor="middle" font-size="15" fill="#ffd27a">▲ J 的凸點</text></svg>'}
+function showTutorial(next){clearField();
+ showOverlay('手指擺位','1. 左手食指放在 F、右手食指放在 J。這兩個鍵上有小凸點，不用看就能摸到。\n2. 其餘手指自然放在旁邊的鍵上：左手 A S D，右手 K L ;。\n3. 兩個大拇指輕放在空白鍵上，手腕放鬆。\n4. 每次打完字母，手指就回到這個位置。眼睛看螢幕，不要看鍵盤。',[[next===showMenu?'返回選單':'我準備好了，開始！',next]],'ach',fingerSVG())}
+function showWordMenu(){clearField();markBtn(-1);
+ showOverlay('單字模式','在氣球上依序打出整個單字，每打對一個字母 +1 分。\n一回合 '+WORDS_N+' 個單字，漏掉或按錯會影響正確率。',[['簡單：中間列單字',()=>begin(()=>startWord('easy'))],['進階：一般單字',()=>begin(()=>startWord('hard'))],['返回選單',showMenu,1]])}
+function startWord(lv){mode='word';wordLv=lv;score=0;streak=0;maxStreak=0;wrong=0;missed=0;wordsDone=0;markBtn(8);hud();resetRun()}
+function spawnWord(){const lst=WORDS[wordLv];let w;do w=lst[Math.floor(Math.random()*lst.length)];while(w===prev&&lst.length>1);prev=w;
+ const wd=w.length*21+36;
+ balloons.push({word:w,i:0,ch:w[0].toUpperCase(),x:wd/2+20+Math.random()*(W-wd-40),y:H+10,r:34,rx:wd/2,color:COLORS[Math.floor(Math.random()*COLORS.length)],ph:Math.random()*6,shot:false,dead:false});refreshTarget()}
+function hitLetter(w){const c=w.word[w.i].toUpperCase();noteHit(c,clock-(w.lt||w.t0||clock));w.lt=clock;w.i++;score++;streak++;maxStreak=Math.max(maxStreak,streak);
+ const last=w.i>=w.word.length;if(last)w.shot=true;
+ const bw=bow(),a=Math.atan2(Math.min(w.y,bw.y-20)-bw.y,(w.dx||w.x)-bw.x);
+ arrows.push({x:bw.x+Math.cos(a)*32,y:bw.y+Math.sin(a)*32,a,t:w,last});beep(500,.1,'triangle');checkHit();hud();refreshTarget()}
+function showWordResult(){running=false;mark(null);$('hint').textContent='';logRound('單字 '+(wordLv==='easy'?'簡單':'進階'));
+ const st=roundStats(),perfect=round.w===0&&missed===0;
+ showOverlay(perfect?'完美！':'單字完成','完成 '+(WORDS_N-missed)+' / '+WORDS_N+' 個單字｜得分 '+score+'\n按錯 '+round.w+' 次｜正確率 '+st.acc+'%｜平均每字母 '+st.rt+' 秒\n'+weakText(round.err),[['再來一回',()=>startWord(wordLv)],['回到選單',showMenu,1]],'result');
+ if(perfect){fwOn=true;fwT=0}}
+function chart(vals,lo,hi,col){const w=300,h=130,px=30,py=12,n=vals.length;
+ const X=i=>px+(n>1?i*(w-px-10)/(n-1):0),Y=v=>py+(h-py-20)*(1-(v-lo)/((hi-lo)||1));
+ let v='<svg viewBox="0 0 '+w+' '+h+'" width="300"><line x1="'+px+'" y1="'+Y(lo)+'" x2="'+(w-10)+'" y2="'+Y(lo)+'" stroke="#999"/><line x1="'+px+'" y1="'+py+'" x2="'+px+'" y2="'+Y(lo)+'" stroke="#999"/>';
+ v+='<text x="2" y="'+(py+4)+'" font-size="11" fill="#3b2f4a">'+hi+'</text><text x="2" y="'+Y(lo)+'" font-size="11" fill="#3b2f4a">'+lo+'</text>';
+ v+='<polyline fill="none" stroke="'+col+'" stroke-width="3" points="'+vals.map((x,i)=>X(i)+','+Y(x)).join(' ')+'"/>';
+ vals.forEach((x,i)=>{v+='<circle cx="'+X(i)+'" cy="'+Y(x)+'" r="3.5" fill="'+col+'"/>'});
+ return v+'</svg>'}
+function showRecords(){clearField();markBtn(-1);const h=SAVE.hist.slice(-20);let extra='';
+ if(h.length>=2){const rs=h.map(x=>x.r);extra='<div class="charts"><div>正確率（%，越高越好）<br>'+chart(h.map(x=>x.a),0,100,'#c8432b')+'</div><div>平均反應時間（秒，越低越好）<br>'+chart(rs,0,Math.max(1,Math.ceil(Math.max(...rs))),'#29a3a3')+'</div></div>'}
+ const wk=Object.entries(SAVE.letters).filter(([c,l])=>l.e>0).map(([c,l])=>[c,l.e,Math.round(l.h/(l.h+l.e)*100)]).sort((x,y)=>y[1]-x[1]).slice(0,5);
+ const slow=Object.entries(SAVE.letters).filter(([c,l])=>l.h>=3).map(([c,l])=>[c,l.t/l.h]).sort((x,y)=>y[1]-x[1]).slice(0,3);
+ showOverlay('學習紀錄',(h.length<2?'再玩幾回合，這裡就會出現你的進步曲線。':'共記錄 '+SAVE.hist.length+' 回合（圖表為最近 '+h.length+' 回）')+'\n弱點字母：'+(wk.length?wk.map(([c,e,p])=>c+'（出錯 '+e+' 次，正確率 '+p+'%）').join('、'):'目前沒有')+'\n反應最慢：'+(slow.length?slow.map(([c,t])=>c+' '+t.toFixed(1)+' 秒').join('、'):'資料還不夠'),[['返回選單',showMenu]],'ach',extra)}
 $('speed').oninput=()=>$('speedv').textContent=$('speed').value;
 function onKey(e){
  if(!running||ending||e.ctrlKey||e.metaKey||e.altKey||!/^[a-z]$/i.test(e.key))return;
- const b=balloons.find(o=>o.ch===e.key.toUpperCase()&&!o.shot);
- if(b)hit(b);else mistake('wrong');
+ const k=e.key.toUpperCase();
+ if(mode==='word'){const w=balloons[0];if(!w||w.shot)return;const need=w.word[w.i].toUpperCase();if(need===k)hitLetter(w);else mistake('wrong',need);return}
+ const b=balloons.find(o=>o.ch===k&&!o.shot);
+ if(b)hit(b);else{const t=urgent();mistake('wrong',t&&t.ch)}
 }
 addEventListener('keydown',onKey);
 setStage(0);markBtn(-1);showMenu();requestAnimationFrame(t=>{last=t;loop(t)});
